@@ -1,0 +1,133 @@
+-- ============================================
+-- Library Management System
+-- Developed by: Rabbia Butt
+-- ============================================
+
+CREATE DATABASE LibraryDB;
+USE LibraryDB;
+
+-- Books Table
+CREATE TABLE Books (
+    book_id INT PRIMARY KEY AUTO_INCREMENT,
+    title VARCHAR(100) NOT NULL,
+    author VARCHAR(100) NOT NULL,
+    genre VARCHAR(50),
+    total_copies INT DEFAULT 1,
+    available_copies INT DEFAULT 1,
+    added_date DATE DEFAULT (CURRENT_DATE)
+);
+
+-- Members Table
+CREATE TABLE Members (
+    member_id INT PRIMARY KEY AUTO_INCREMENT,
+    name VARCHAR(100) NOT NULL,
+    email VARCHAR(100) UNIQUE,
+    phone VARCHAR(20),
+    join_date DATE DEFAULT (CURRENT_DATE),
+    membership_status VARCHAR(20) DEFAULT 'Active'
+);
+
+-- Issue Records Table
+CREATE TABLE IssueRecords (
+    issue_id INT PRIMARY KEY AUTO_INCREMENT,
+    book_id INT,
+    member_id INT,
+    issue_date DATE DEFAULT (CURRENT_DATE),
+    due_date DATE,
+    return_date DATE,
+    fine_amount DECIMAL(10,2) DEFAULT 0.00,
+    status VARCHAR(20) DEFAULT 'Issued',
+    FOREIGN KEY (book_id) REFERENCES Books(book_id),
+    FOREIGN KEY (member_id) REFERENCES Members(member_id)
+);
+
+-- ============================================
+-- INSERT SAMPLE DATA
+-- ============================================
+
+INSERT INTO Books (title, author, genre, total_copies, available_copies) VALUES
+('Introduction to Programming', 'Dennis Ritchie', 'Computer Science', 3, 3),
+('Data Structures', 'Mark Allen Weiss', 'Computer Science', 2, 2),
+('Python Crash Course', 'Eric Matthes', 'Programming', 4, 4),
+('Database Systems', 'Ramez Elmasri', 'Database', 2, 2),
+('Clean Code', 'Robert C. Martin', 'Software Engineering', 3, 3);
+
+INSERT INTO Members (name, email, phone) VALUES
+('Rabbia Butt', 'rabbaibutt2004@gmail.com', '03001234567'),
+('Sara Ahmed', 'sara@email.com', '03009876543'),
+('Ali Hassan', 'ali@email.com', '03111234567');
+
+-- ============================================
+-- STORED PROCEDURES
+-- ============================================
+
+DELIMITER //
+
+-- Issue a Book
+CREATE PROCEDURE IssueBook(IN p_book_id INT, IN p_member_id INT)
+BEGIN
+    DECLARE avail INT;
+    SELECT available_copies INTO avail FROM Books WHERE book_id = p_book_id;
+    IF avail > 0 THEN
+        INSERT INTO IssueRecords (book_id, member_id, due_date)
+        VALUES (p_book_id, p_member_id, DATE_ADD(CURRENT_DATE, INTERVAL 14 DAY));
+        UPDATE Books SET available_copies = available_copies - 1 WHERE book_id = p_book_id;
+        SELECT 'Book issued successfully!' AS Message;
+    ELSE
+        SELECT 'Book not available!' AS Message;
+    END IF;
+END //
+
+-- Return a Book
+CREATE PROCEDURE ReturnBook(IN p_issue_id INT)
+BEGIN
+    DECLARE days_late INT;
+    DECLARE fine DECIMAL(10,2);
+    SELECT DATEDIFF(CURRENT_DATE, due_date) INTO days_late
+    FROM IssueRecords WHERE issue_id = p_issue_id;
+    IF days_late > 0 THEN
+        SET fine = days_late * 10.00;
+    ELSE
+        SET fine = 0.00;
+    END IF;
+    UPDATE IssueRecords
+    SET return_date = CURRENT_DATE, fine_amount = fine, status = 'Returned'
+    WHERE issue_id = p_issue_id;
+    UPDATE Books SET available_copies = available_copies + 1
+    WHERE book_id = (SELECT book_id FROM IssueRecords WHERE issue_id = p_issue_id);
+    SELECT CONCAT('Book returned! Fine: Rs. ', fine) AS Message;
+END //
+
+DELIMITER ;
+
+-- ============================================
+-- USEFUL QUERIES
+-- ============================================
+
+-- View all available books
+SELECT book_id, title, author, genre, available_copies
+FROM Books WHERE available_copies > 0;
+
+-- View all issued books
+SELECT ir.issue_id, b.title, m.name, ir.issue_date, ir.due_date, ir.status
+FROM IssueRecords ir
+JOIN Books b ON ir.book_id = b.book_id
+JOIN Members m ON ir.member_id = m.member_id
+WHERE ir.status = 'Issued';
+
+-- View overdue books
+SELECT ir.issue_id, b.title, m.name, m.phone, ir.due_date,
+       DATEDIFF(CURRENT_DATE, ir.due_date) AS days_overdue
+FROM IssueRecords ir
+JOIN Books b ON ir.book_id = b.book_id
+JOIN Members m ON ir.member_id = m.member_id
+WHERE ir.status = 'Issued' AND ir.due_date < CURRENT_DATE;
+
+-- Search book by title
+SELECT * FROM Books WHERE title LIKE '%Python%';
+
+-- Member borrowing history
+SELECT b.title, ir.issue_date, ir.return_date, ir.fine_amount, ir.status
+FROM IssueRecords ir
+JOIN Books b ON ir.book_id = b.book_id
+WHERE ir.member_id = 1;
